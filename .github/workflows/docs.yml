@@ -46,13 +46,9 @@ jobs:
       - name: Validate documentation build
         run: mkdocs build --strict
 
-  deploy:
+  build:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
     steps:
       - uses: actions/checkout@v7
         with:
@@ -79,6 +75,14 @@ jobs:
         with:
           path: './site'
 
+  # Separate job: deploy-pages right after the upload can miss the artifact (read lag).
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
@@ -92,5 +96,5 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               commit_sha: context.sha,
-              body: `✅ Documentation deployed successfully!\n\n📚 View at: ${'${{ steps.deployment.outputs.page_url }}'}`
+              body: `Documentation deployed: ${'${{ steps.deployment.outputs.page_url }}'}`
             })
