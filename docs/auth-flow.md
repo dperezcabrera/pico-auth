@@ -14,7 +14,7 @@ sequenceDiagram
 
     C->>A: POST /login (email, password)
     A->>DB: Verify credentials
-    A->>A: Generate JWT (RS256 or ML-DSA)
+    A->>A: Generate JWT (ML-DSA or RS256)
     A->>DB: Store refresh token (SHA-256 hash)
     A-->>C: access_token + refresh_token
 
@@ -31,9 +31,9 @@ sequenceDiagram
 
 ## JWT Access Token
 
-- **Algorithm**: Configurable via `auth.algorithm` — RS256 (default), ML-DSA-65, or ML-DSA-87
+- **Algorithm**: Configurable via `auth.algorithm` — ML-DSA-87 (default), ML-DSA-65 or RS256
 - **Lifetime**: 15 minutes (configurable)
-- **Key management**: Auto-generated key pair stored in `~/.pico-auth/` (RSA PEM or ML-DSA binary)
+- **Key management**: Auto-generated key pair stored in `~/.pico-auth/` (PEM)
 
 ### Claims
 

@@ -22,7 +22,7 @@ python -m pico_auth.main
 The server starts on `http://localhost:8100` with:
 
 - SQLite database at `auth.db`
-- RSA keys generated at `~/.pico-auth/`
+- An ML-DSA-87 signing key generated at `~/.pico-auth/keys/`
 - Admin user: `admin@pico.local` / `admin`
 
 ## Your First Request

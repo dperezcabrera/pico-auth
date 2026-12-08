@@ -1,19 +1,16 @@
 # FAQ
 
-## Why RS256 instead of HS256?
+## Why asymmetric signatures instead of HS256?
 
-RS256 (asymmetric) allows other services to verify tokens using the public key without knowing the signing secret. The JWKS endpoint exposes the public key for service-to-service validation.
+Other services can verify tokens with the public key from the JWKS endpoint without knowing the signing secret.
 
-## What about post-quantum algorithms?
+## Which algorithm signs the tokens?
 
-Pico-Auth supports ML-DSA-65 (NIST Level 3) and ML-DSA-87 (NIST Level 5) as alternatives to RS256. Set `AUTH_ALGORITHM=ML-DSA-65` and install the `pqc` extra (`pip install -e ".[pqc]"` from a checkout). ML-DSA uses `liboqs-python` for signing and verification.
+ML-DSA-87 (post-quantum, FIPS 204, RFC 9964) by default. `auth.algorithm` also accepts `ML-DSA-65` and `RS256`. Nothing extra has to be installed: ML-DSA comes from `cryptography`. An ML-DSA-87 token is about 6.5 KB, so check header limits in your proxies.
 
 ## Where are the keys stored?
 
-By default in `~/.pico-auth/`. The directory is created automatically on first run. The private/secret key file has `0600` permissions. Configure with `AUTH_DATA_DIR`.
-
-- **RSA**: `private.pem` + `public.pem`
-- **ML-DSA**: `pqc_secret.bin` + `pqc_public.bin`
+By default in `~/.pico-auth/`: `keys/signing.pem` and `token_hash.key`, both mode `0600`. Configure with `auth.data_dir`.
 
 ## Can I use PostgreSQL instead of SQLite?
 

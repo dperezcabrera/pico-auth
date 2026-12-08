@@ -9,8 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.h
 
 ## [Unreleased]
 
+## v0.4.0 — Post-quantum tokens by default (2026-12-08)
+
 ### Changed
 
+- **Breaking:** tokens are signed with ML-DSA-87 by default (was RS256), using `cryptography` instead of liboqs. The `pqc` extra is empty.
+- **Breaking:** keys are PEM files under `data_dir/keys/` and `kid` is the key thumbprint. Old liboqs keys cannot be imported. Refresh tokens survive the upgrade; access tokens already issued do not.
+- The refresh token HMAC key has its own file (`token_hash.key`), so rotating the signing key no longer ends sessions.
+- Requires pico-client-auth 0.8.0 and `cryptography >= 48`.
 - The test suite no longer depends on pico-boot plugin auto-discovery: it adopts pico-testing (>= 0.2.0, like the rest of the fleet) and lists `pico_sqlalchemy`, `pico_fastapi` and `pico_client_auth` explicitly. Installing pico-testing next to pico-auth used to break 83 tests, because its isolation fixture disables auto-discovery and the fixtures relied on it.
 
 ### Added

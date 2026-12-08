@@ -11,7 +11,7 @@ pico-auth is an application (not a library) that provides JWT authentication usi
 - requires-python >= 3.11
 - Commit messages: one line only
 - Routes prefix: `/api/v1/auth` -- do not change the API versioning
-- JWT algorithm: RS256 only -- do not switch to HS256
+- JWT algorithm: ML-DSA-87 by default (ML-DSA-65, RS256) -- never HS256
 - Refresh tokens must be hashed (SHA-256) before storage -- never store raw tokens
 - Password hashing uses bcrypt directly (not passlib)
 - Auth/authz errors: HTTP 401/403 with `{"detail": "..."}` (via pico-client-auth middleware)

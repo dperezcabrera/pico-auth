@@ -56,16 +56,18 @@ container = init(modules=["pico_auth"], config=config)
 
 ## Key Storage
 
-Keys are stored in `~/.pico-auth/` and auto-generated on first run.
+Under `auth.data_dir` (default `~/.pico-auth/`), created on first run:
 
-**RSA (RS256):**
+- `keys/signing.pem` (PKCS8, mode 0600) signs. `auth.algorithm` must match it.
+- Any other `keys/*.pem` is published in the JWKS and accepted, but never signs.
+- `token_hash.key` (mode 0600) keys the HMAC of stored refresh tokens. It is independent of the signing key.
 
-- `private.pem` (mode 0600) — Used for JWT signing
-- `public.pem` — Used for JWT verification and JWKS endpoint
+The `kid` is the RFC 7638 thumbprint of the public key. Keys are read at startup.
 
-**ML-DSA (ML-DSA-65, ML-DSA-87):**
+### Rotating
 
-- `pqc_secret.bin` (mode 0600) — Used for JWT signing
-- `pqc_public.bin` — Used for JWT verification and JWKS endpoint
+Add the new key as `keys/next.pem` and restart so it is published; once validators have refreshed their JWKS, rename `signing.pem` to `previous.pem` and `next.pem` to `signing.pem` and restart. Delete `previous.pem` after the access token lifetime. Sessions are not affected.
 
-The algorithm is selected via `auth.algorithm` in configuration. JWKS serves RSA keys (`kty: "RSA"`) or ML-DSA keys (`kty: "AKP"`) accordingly.
+### Upgrading from 0.3
+
+With the new default (`ML-DSA-87`) a new signing key is created. `token_hash.key` is derived from the old key file, so refresh tokens keep working; access tokens already issued are rejected and clients obtain new ones by refreshing. Validators need pico-client-auth 0.8.0 or later. If `auth.algorithm: RS256` is configured, the existing RSA key is kept. Old liboqs keys (`pqc_secret.bin`) cannot be imported and are not used for signing.

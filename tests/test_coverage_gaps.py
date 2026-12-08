@@ -644,11 +644,11 @@ class TestJWTProviderKeyLoading:
         from pico_auth.jwt_provider import JWTProvider
 
         provider1 = container1.get(JWTProvider)
-        pub1 = provider1._public_key
+        pub1 = provider1.jwks()
 
         # Second init reads from files
         container2 = pico_stack(config)
         provider2 = container2.get(JWTProvider)
-        pub2 = provider2._public_key
+        pub2 = provider2.jwks()
 
         assert pub1 == pub2

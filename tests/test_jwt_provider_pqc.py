@@ -1,411 +1,117 @@
-"""Tests for JWTProvider PQC (ML-DSA) support using mocked oqs."""
+"""JWTProvider: ML-DSA signing, persistence, rotation and upgrades from older key files."""
 
-import base64
-import json
-from unittest.mock import MagicMock, patch
+import hashlib
 
+import jwt
 import pytest
-from pico_boot import init
-from pico_ioc import DictSource, configuration
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from pico_client_auth.config import AuthClientSettings
+from pico_client_auth.token_validator import TokenValidator
 
 from pico_auth.config import AuthSettings
+from pico_auth.jwt_provider import JWTProvider
 
 
-def _b64url_decode(data: str) -> bytes:
-    padded = data + "=" * (4 - len(data) % 4)
-    return base64.urlsafe_b64decode(padded)
+def _provider(data_dir, **overrides):
+    settings = AuthSettings(
+        data_dir=str(data_dir), issuer="http://localhost", audience="pico-bot", **overrides
+    )
+    return JWTProvider(settings=settings)
 
 
-class TestAuthSettingsPQC:
-    def test_is_pqc_false_for_rs256(self):
-        s = AuthSettings(algorithm="RS256")
-        assert s.is_pqc is False
+def _token(provider):
+    return provider.create_access_token("u1", "u@test.com", "admin", "org-1")
 
-    def test_is_pqc_true_for_mldsa65(self):
-        s = AuthSettings(algorithm="ML-DSA-65")
-        assert s.is_pqc is True
 
-    def test_is_pqc_true_for_mldsa87(self):
-        s = AuthSettings(algorithm="ML-DSA-87")
-        assert s.is_pqc is True
+def _legacy_rsa(data_dir):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    (data_dir / "private.pem").write_bytes(pem)
+    return pem
 
-    def test_pqc_key_paths(self, tmp_path):
-        s = AuthSettings(data_dir=str(tmp_path), algorithm="ML-DSA-65")
-        assert s.pqc_key_path == tmp_path / "pqc_secret.bin"
-        assert s.pqc_pub_path == tmp_path / "pqc_public.bin"
-
-
-class TestJWTProviderPQCMocked:
-    """Test PQC paths in JWTProvider using mocked oqs."""
-
-    def _make_mock_oqs(self):
-        mock_oqs = MagicMock()
-        mock_signer = MagicMock()
-        mock_signer.generate_keypair.return_value = b"public-key-bytes"
-        mock_signer.export_secret_key.return_value = b"secret-key-bytes"
-        mock_signer.sign.return_value = b"fake-signature"
-        mock_oqs.Signature.return_value = mock_signer
-        return mock_oqs, mock_signer
-
-    def test_pqc_key_generation(self, tmp_path):
-        mock_oqs, mock_signer = self._make_mock_oqs()
-
-        settings = AuthSettings(
-            data_dir=str(tmp_path / "keys"),
-            algorithm="ML-DSA-65",
-            issuer="http://test",
-            audience="pico-bot",
-        )
-
-        with patch.dict("sys.modules", {"oqs": mock_oqs}):
-            from pico_auth.jwt_provider import JWTProvider
-
-            provider = JWTProvider(settings=settings)
-
-        assert provider._algorithm == "ML-DSA-65"
-        assert provider._secret_key == b"secret-key-bytes"
-        assert provider._public_key_bytes == b"public-key-bytes"
-        assert provider._private_key is None
-        mock_oqs.Signature.assert_called_with("ML-DSA-65")
-
-    def test_pqc_key_loading_from_files(self, tmp_path):
-        mock_oqs, _ = self._make_mock_oqs()
-
-        key_dir = tmp_path / "keys"
-        key_dir.mkdir(parents=True)
-        (key_dir / "pqc_secret.bin").write_bytes(b"stored-secret")
-        (key_dir / "pqc_public.bin").write_bytes(b"stored-public")
-
-        settings = AuthSettings(
-            data_dir=str(key_dir),
-            algorithm="ML-DSA-65",
-            issuer="http://test",
-            audience="pico-bot",
-        )
-
-        with patch.dict("sys.modules", {"oqs": mock_oqs}):
-            from pico_auth.jwt_provider import JWTProvider
-
-            provider = JWTProvider(settings=settings)
-
-        assert provider._secret_key == b"stored-secret"
-        assert provider._public_key_bytes == b"stored-public"
-        # Should NOT have called Signature to generate
-        mock_oqs.Signature.assert_not_called()
-
-    def test_pqc_create_access_token(self, tmp_path):
-        mock_oqs, mock_signer = self._make_mock_oqs()
-
-        key_dir = tmp_path / "keys"
-        key_dir.mkdir(parents=True)
-        (key_dir / "pqc_secret.bin").write_bytes(b"secret")
-        (key_dir / "pqc_public.bin").write_bytes(b"public")
-
-        settings = AuthSettings(
-            data_dir=str(key_dir),
-            algorithm="ML-DSA-65",
-            issuer="http://test",
-            audience="pico-bot",
-        )
-
-        with patch.dict("sys.modules", {"oqs": mock_oqs}):
-            from pico_auth.jwt_provider import JWTProvider
-
-            provider = JWTProvider(settings=settings)
-            token = provider.create_access_token("u1", "u@test.com", "admin", "org-1")
-
-        parts = token.split(".")
-        assert len(parts) == 3
-
-        header = json.loads(_b64url_decode(parts[0]))
-        assert header["alg"] == "ML-DSA-65"
-        assert header["typ"] == "JWT"
-        assert header["kid"] == "pico-auth-1"
-
-        payload = json.loads(_b64url_decode(parts[1]))
-        assert payload["sub"] == "u1"
-        assert payload["email"] == "u@test.com"
-        assert payload["iss"] == "http://test"
-        assert payload["aud"] == "pico-bot"
-
-    def test_pqc_decode_access_token(self, tmp_path):
-        mock_oqs = MagicMock()
-        # Signer that returns real bytes
-        mock_signer = MagicMock()
-        mock_signer.sign.return_value = b"fake-signature"
-        # Verifier that approves
-        mock_verifier = MagicMock()
-        mock_verifier.verify.return_value = True
-
-        key_dir = tmp_path / "keys"
-        key_dir.mkdir(parents=True)
-        (key_dir / "pqc_secret.bin").write_bytes(b"secret")
-        (key_dir / "pqc_public.bin").write_bytes(b"public")
-
-        settings = AuthSettings(
-            data_dir=str(key_dir),
-            algorithm="ML-DSA-65",
-            issuer="http://test",
-            audience="pico-bot",
-        )
-
-        with patch.dict("sys.modules", {"oqs": mock_oqs}):
-            from pico_auth.jwt_provider import JWTProvider
-
-            # For create_access_token: sign returns bytes
-            mock_oqs.Signature.return_value = mock_signer
-            provider = JWTProvider(settings=settings)
-            token = provider.create_access_token("u1", "u@test.com", "admin", "org-1")
-
-            # For decode: verify returns True
-            mock_oqs.Signature.return_value = mock_verifier
-            claims = provider.decode_access_token(token)
-
-        assert claims["sub"] == "u1"
-        assert claims["email"] == "u@test.com"
-
-    def test_pqc_jwks(self, tmp_path):
-        mock_oqs, _ = self._make_mock_oqs()
-
-        key_dir = tmp_path / "keys"
-        key_dir.mkdir(parents=True)
-        (key_dir / "pqc_secret.bin").write_bytes(b"secret")
-        (key_dir / "pqc_public.bin").write_bytes(b"public")
-
-        settings = AuthSettings(
-            data_dir=str(key_dir),
-            algorithm="ML-DSA-65",
-            issuer="http://test",
-            audience="pico-bot",
-        )
-
-        with patch.dict("sys.modules", {"oqs": mock_oqs}):
-            from pico_auth.jwt_provider import JWTProvider
-
-            provider = JWTProvider(settings=settings)
-            jwks = provider.jwks()
-
-        assert len(jwks["keys"]) == 1
-        key = jwks["keys"][0]
-        assert key["kty"] == "AKP"
-        assert key["alg"] == "ML-DSA-65"
-        assert key["kid"] == "pico-auth-1"
-        assert "pub" in key
-        # Verify pub decodes to original bytes
-        assert _b64url_decode(key["pub"]) == b"public"
-
-    def test_pqc_openid_configuration(self, tmp_path):
-        mock_oqs, _ = self._make_mock_oqs()
-
-        key_dir = tmp_path / "keys"
-        key_dir.mkdir(parents=True)
-        (key_dir / "pqc_secret.bin").write_bytes(b"secret")
-        (key_dir / "pqc_public.bin").write_bytes(b"public")
-
-        settings = AuthSettings(
-            data_dir=str(key_dir),
-            algorithm="ML-DSA-65",
-            issuer="http://test",
-            audience="pico-bot",
-        )
-
-        with patch.dict("sys.modules", {"oqs": mock_oqs}):
-            from pico_auth.jwt_provider import JWTProvider
-
-            provider = JWTProvider(settings=settings)
-            config = provider.openid_configuration()
-
-        assert config["id_token_signing_alg_values_supported"] == ["ML-DSA-65"]
-
-    def test_pqc_mldsa87(self, tmp_path):
-        mock_oqs, _ = self._make_mock_oqs()
-
-        key_dir = tmp_path / "keys"
-        key_dir.mkdir(parents=True)
-        (key_dir / "pqc_secret.bin").write_bytes(b"secret-87")
-        (key_dir / "pqc_public.bin").write_bytes(b"public-87")
-
-        settings = AuthSettings(
-            data_dir=str(key_dir),
-            algorithm="ML-DSA-87",
-            issuer="http://test",
-            audience="pico-bot",
-        )
-
-        with patch.dict("sys.modules", {"oqs": mock_oqs}):
-            from pico_auth.jwt_provider import JWTProvider
-
-            provider = JWTProvider(settings=settings)
-            jwks = provider.jwks()
-
-        assert jwks["keys"][0]["alg"] == "ML-DSA-87"
-        assert jwks["keys"][0]["kty"] == "AKP"
-
-
-class TestPQCDecodeErrors:
-    """Test error paths in _decode_pqc_token."""
-
-    def _make_provider(self, tmp_path, mock_oqs):
-        key_dir = tmp_path / "keys"
-        key_dir.mkdir(parents=True, exist_ok=True)
-        (key_dir / "pqc_secret.bin").write_bytes(b"secret")
-        (key_dir / "pqc_public.bin").write_bytes(b"public")
-        settings = AuthSettings(
-            data_dir=str(key_dir),
-            algorithm="ML-DSA-65",
-            issuer="http://test",
-            audience="pico-bot",
-        )
-        with patch.dict("sys.modules", {"oqs": mock_oqs}):
-            from pico_auth.jwt_provider import JWTProvider
-
-            return JWTProvider(settings=settings)
-
-    def test_malformed_token_raises(self, tmp_path):
-        mock_oqs = MagicMock()
-        provider = self._make_provider(tmp_path, mock_oqs)
-        with patch.dict("sys.modules", {"oqs": mock_oqs}):
-            with pytest.raises(ValueError, match="expected 3 parts"):
-                provider.decode_access_token("only.two")
-
-    def test_invalid_signature_raises(self, tmp_path):
-        mock_oqs = MagicMock()
-        mock_signer = MagicMock()
-        mock_signer.sign.return_value = b"fake-sig"
-        mock_verifier = MagicMock()
-        mock_verifier.verify.return_value = False
-        mock_oqs.Signature.return_value = mock_signer
-
-        provider = self._make_provider(tmp_path, mock_oqs)
-
-        with patch.dict("sys.modules", {"oqs": mock_oqs}):
-            mock_oqs.Signature.return_value = mock_signer
-            token = provider.create_access_token("u1", "u@t.com", "admin", "org-1")
-            mock_oqs.Signature.return_value = mock_verifier
-            with pytest.raises(ValueError, match="Invalid signature"):
-                provider.decode_access_token(token)
-
-    def test_expired_token_raises(self, tmp_path):
-        import time
-
-        mock_oqs = MagicMock()
-        mock_signer = MagicMock()
-        mock_signer.sign.return_value = b"fake-sig"
-        mock_verifier = MagicMock()
-        mock_verifier.verify.return_value = True
-
-        provider = self._make_provider(tmp_path, mock_oqs)
-
-        # Build a token with exp in the past
-        from pico_auth.jwt_provider import _b64url_encode
-
-        header = json.dumps(
-            {"alg": "ML-DSA-65", "typ": "JWT", "kid": "pico-auth-1"}, separators=(",", ":")
-        )
-        payload = json.dumps(
-            {"sub": "u1", "iss": "http://test", "aud": "pico-bot", "exp": int(time.time()) - 60},
-            separators=(",", ":"),
-        )
-        h = _b64url_encode(header.encode())
-        p = _b64url_encode(payload.encode())
-        s = _b64url_encode(b"sig")
-        token = f"{h}.{p}.{s}"
-
-        with patch.dict("sys.modules", {"oqs": mock_oqs}):
-            mock_oqs.Signature.return_value = mock_verifier
-            with pytest.raises(ValueError, match="expired"):
-                provider.decode_access_token(token)
-
-    def test_wrong_issuer_raises(self, tmp_path):
-        mock_oqs = MagicMock()
-        mock_verifier = MagicMock()
-        mock_verifier.verify.return_value = True
-
-        provider = self._make_provider(tmp_path, mock_oqs)
-
-        from pico_auth.jwt_provider import _b64url_encode
-
-        header = json.dumps(
-            {"alg": "ML-DSA-65", "typ": "JWT", "kid": "pico-auth-1"}, separators=(",", ":")
-        )
-        payload = json.dumps(
-            {"sub": "u1", "iss": "http://wrong", "aud": "pico-bot", "exp": 9999999999},
-            separators=(",", ":"),
-        )
-        h = _b64url_encode(header.encode())
-        p = _b64url_encode(payload.encode())
-        s = _b64url_encode(b"sig")
-        token = f"{h}.{p}.{s}"
-
-        with patch.dict("sys.modules", {"oqs": mock_oqs}):
-            mock_oqs.Signature.return_value = mock_verifier
-            with pytest.raises(ValueError, match="issuer"):
-                provider.decode_access_token(token)
-
-    def test_wrong_audience_raises(self, tmp_path):
-        mock_oqs = MagicMock()
-        mock_verifier = MagicMock()
-        mock_verifier.verify.return_value = True
-
-        provider = self._make_provider(tmp_path, mock_oqs)
-
-        from pico_auth.jwt_provider import _b64url_encode
-
-        header = json.dumps(
-            {"alg": "ML-DSA-65", "typ": "JWT", "kid": "pico-auth-1"}, separators=(",", ":")
-        )
-        payload = json.dumps(
-            {"sub": "u1", "iss": "http://test", "aud": "wrong-aud", "exp": 9999999999},
-            separators=(",", ":"),
-        )
-        h = _b64url_encode(header.encode())
-        p = _b64url_encode(payload.encode())
-        s = _b64url_encode(b"sig")
-        token = f"{h}.{p}.{s}"
-
-        with patch.dict("sys.modules", {"oqs": mock_oqs}):
-            mock_oqs.Signature.return_value = mock_verifier
-            with pytest.raises(ValueError, match="audience"):
-                provider.decode_access_token(token)
-
-    def test_audience_list_invalid_raises(self, tmp_path):
-        mock_oqs = MagicMock()
-        mock_verifier = MagicMock()
-        mock_verifier.verify.return_value = True
-
-        provider = self._make_provider(tmp_path, mock_oqs)
-
-        from pico_auth.jwt_provider import _b64url_encode
-
-        header = json.dumps(
-            {"alg": "ML-DSA-65", "typ": "JWT", "kid": "pico-auth-1"}, separators=(",", ":")
-        )
-        payload = json.dumps(
-            {"sub": "u1", "iss": "http://test", "aud": ["other-api"], "exp": 9999999999},
-            separators=(",", ":"),
-        )
-        h = _b64url_encode(header.encode())
-        p = _b64url_encode(payload.encode())
-        s = _b64url_encode(b"sig")
-        token = f"{h}.{p}.{s}"
-
-        with patch.dict("sys.modules", {"oqs": mock_oqs}):
-            mock_oqs.Signature.return_value = mock_verifier
-            with pytest.raises(ValueError, match="audience"):
-                provider.decode_access_token(token)
-
-
-class TestJWTProviderPQCImportError:
-    def test_raises_when_oqs_not_installed(self, tmp_path):
-        settings = AuthSettings(
-            data_dir=str(tmp_path / "keys"),
-            algorithm="ML-DSA-65",
-            issuer="http://test",
-            audience="pico-bot",
-        )
-
-        with patch.dict("sys.modules", {"oqs": None}):
-            from pico_auth.jwt_provider import JWTProvider
-
-            with pytest.raises(RuntimeError, match="liboqs-python"):
-                JWTProvider(settings=settings)
+
+def _legacy_hash_key(material):
+    return hashlib.sha256(b"pico-auth/token-hash-key/v1:" + material).digest()
+
+
+def test_default_is_mldsa87(tmp_path):
+    provider = _provider(tmp_path)
+    key = provider.jwks()["keys"][0]
+    assert (key["kty"], key["alg"]) == ("AKP", "ML-DSA-87")
+    assert jwt.get_unverified_header(_token(provider))["alg"] == "ML-DSA-87"
+    assert provider.openid_configuration()["id_token_signing_alg_values_supported"] == ["ML-DSA-87"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("algorithm", ["ML-DSA-65", "ML-DSA-87", "RS256"])
+async def test_client_auth_accepts_issued_tokens(tmp_path, algorithm):
+    provider = _provider(tmp_path, algorithm=algorithm)
+    keys = {k["kid"]: k for k in provider.jwks()["keys"]}
+
+    class Keys:
+        async def get_key(self, kid):
+            return keys[kid]
+
+    class NoRevocations:
+        async def is_revoked(self, jti):
+            return False
+
+    client = AuthClientSettings(issuer="http://localhost", audience="pico-bot")
+    claims, _ = await TokenValidator(client, Keys(), NoRevocations()).validate(_token(provider))
+    assert claims.sub == "u1"
+    assert provider.decode_access_token(_token(provider))["sub"] == "u1"
+
+
+def test_keys_survive_a_restart(tmp_path):
+    first = _provider(tmp_path)
+    token = _token(first)
+    restarted = _provider(tmp_path)
+    assert restarted.jwks() == first.jwks()
+    assert restarted.token_hash_key() == first.token_hash_key()
+    assert restarted.decode_access_token(token)["sub"] == "u1"
+    for name in ("keys/signing.pem", "token_hash.key"):
+        assert (tmp_path / name).stat().st_mode & 0o777 == 0o600
+
+
+def test_rotation_keeps_sessions_and_old_tokens(tmp_path):
+    old = _provider(tmp_path)
+    token = _token(old)
+    (tmp_path / "keys" / "signing.pem").rename(tmp_path / "keys" / "previous.pem")
+    new = _provider(tmp_path)
+    assert len(new.jwks()["keys"]) == 2
+    assert new.token_hash_key() == old.token_hash_key()
+    assert new.decode_access_token(token)["sub"] == "u1"
+
+
+def test_foreign_token_is_rejected(tmp_path):
+    with pytest.raises(jwt.InvalidTokenError, match="unknown signing key"):
+        _provider(tmp_path / "a").decode_access_token(_token(_provider(tmp_path / "b")))
+
+
+def test_upgrade_from_rsa_keeps_refresh_sessions(tmp_path):
+    pem = _legacy_rsa(tmp_path)
+    provider = _provider(tmp_path)
+    assert provider.token_hash_key() == _legacy_hash_key(pem)
+    assert provider.jwks()["keys"][0]["alg"] == "ML-DSA-87"
+
+
+def test_upgrade_from_liboqs_keeps_refresh_sessions(tmp_path):
+    (tmp_path / "pqc_secret.bin").write_bytes(b"expanded-liboqs-secret-key")
+    provider = _provider(tmp_path)
+    assert provider.token_hash_key() == _legacy_hash_key(b"expanded-liboqs-secret-key")
+
+
+def test_upgrade_staying_on_rs256_keeps_the_rsa_key(tmp_path):
+    pem = _legacy_rsa(tmp_path)
+    _provider(tmp_path, algorithm="RS256")
+    assert (tmp_path / "keys" / "signing.pem").read_bytes() == pem
+
+
+def test_unsupported_algorithm(tmp_path):
+    with pytest.raises(ValueError, match="unsupported token algorithm"):
+        _provider(tmp_path, algorithm="HS256")

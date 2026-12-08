@@ -34,7 +34,7 @@ def container(pico_stack, tmp_path):
                 "refresh_token_expire_days": 7,
                 "issuer": "http://test",
                 "audience": "pico-bot",
-                "algorithm": "RS256",
+                "algorithm": "ML-DSA-87",
                 "auto_create_admin": False,
                 "admin_email": "admin@test.local",
                 "admin_password": "admin",

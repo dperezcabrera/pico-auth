@@ -64,32 +64,20 @@ Exchange a refresh token for new token pair (rotation).
 
 JSON Web Key Set for token verification.
 
-**Response (RS256):**
-```json
-{
-  "keys": [{
-    "kty": "RSA",
-    "kid": "pico-auth-1",
-    "use": "sig",
-    "alg": "RS256",
-    "n": "...",
-    "e": "AQAB"
-  }]
-}
-```
-
-**Response (ML-DSA-65):**
+**Response (default, ML-DSA-87):**
 ```json
 {
   "keys": [{
     "kty": "AKP",
-    "kid": "pico-auth-1",
+    "kid": "<RFC 7638 thumbprint>",
     "use": "sig",
-    "alg": "ML-DSA-65",
+    "alg": "ML-DSA-87",
     "pub": "..."
   }]
 }
 ```
+
+With `auth.algorithm: RS256` the key has `kty: "RSA"` with `n` and `e`. Previous keys kept for rotation are listed after the signing key.
 
 ### GET /.well-known/openid-configuration
 

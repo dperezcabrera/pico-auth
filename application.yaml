@@ -4,7 +4,7 @@ auth:
   refresh_token_expire_days: 7
   issuer: "http://localhost:8100"
   audience: "pico-bot"
-  algorithm: "RS256"
+  algorithm: "ML-DSA-87"
   # Bootstrapping an admin needs a real password: startup fails fast rather
   # than stand up a known-credential account. Mount your own application.yaml
   # (or edit this one) with auto_create_admin: true and a strong password.
@@ -22,9 +22,9 @@ auth_client:
   issuer: "http://localhost:8100"
   audience: "pico-bot"
   accepted_algorithms:
-    - "RS256"
-    - "ML-DSA-65"
     - "ML-DSA-87"
+    - "ML-DSA-65"
+    - "RS256"
 
 fastapi:
   title: "Pico Auth API"

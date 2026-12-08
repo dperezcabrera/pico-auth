@@ -11,7 +11,7 @@ auth:
   refresh_token_expire_days: 7           # Refresh token lifetime
   issuer: "http://localhost:8100"        # JWT issuer claim (iss)
   audience: "pico-bot"                   # JWT audience claim (aud)
-  algorithm: "RS256"                     # Signing algorithm: RS256, ML-DSA-65, or ML-DSA-87
+  algorithm: "ML-DSA-87"                 # ML-DSA-87, ML-DSA-65 or RS256
   auto_create_admin: true                # Create admin user on startup
   admin_email: "admin@pico.local"        # Default admin email
   admin_password: "admin"                # Default admin password
@@ -25,9 +25,9 @@ auth_client:
   issuer: "http://localhost:8100"        # Must match auth.issuer
   audience: "pico-bot"                   # Must match auth.audience
   accepted_algorithms:                   # Algorithms accepted for verification
-    - "RS256"
-    - "ML-DSA-65"
     - "ML-DSA-87"
+    - "ML-DSA-65"
+    - "RS256"
 
 fastapi:
   title: "Pico Auth API"
@@ -71,7 +71,7 @@ class AuthSettings:
     refresh_token_expire_days: int = 7
     issuer: str = "http://localhost:8100"
     audience: str = "pico-bot"
-    algorithm: str = "RS256"          # RS256, ML-DSA-65, or ML-DSA-87
+    algorithm: str = "ML-DSA-87"      # ML-DSA-87, ML-DSA-65 or RS256
     auto_create_admin: bool = True
     admin_email: str = "admin@pico.local"
     admin_password: str = "admin"
@@ -79,11 +79,13 @@ class AuthSettings:
 
 The `algorithm` field determines which signing algorithm `JWTProvider` uses:
 
-| Algorithm | Key Type | Key Files | Requires |
-|-----------|----------|-----------|----------|
-| `RS256` | RSA 2048-bit | `private.pem`, `public.pem` | PyJWT |
-| `ML-DSA-65` | ML-DSA (NIST Level 3) | `pqc_secret.bin`, `pqc_public.bin` | liboqs-python (`pqc` extra) |
-| `ML-DSA-87` | ML-DSA (NIST Level 5) | `pqc_secret.bin`, `pqc_public.bin` | liboqs-python (`pqc` extra) |
+| Algorithm | Key Type | Post-quantum |
+|-----------|----------|--------------|
+| `ML-DSA-87` | ML-DSA (NIST Level 5) | Yes |
+| `ML-DSA-65` | ML-DSA (NIST Level 3) | Yes |
+| `RS256` | RSA 2048-bit | No |
+
+Keys live in `data_dir/keys/`; see [Architecture](architecture.md#key-storage).
 
 ## Production Recommendations
 
@@ -92,4 +94,4 @@ The `algorithm` field determines which signing algorithm `JWTProvider` uses:
 - Use PostgreSQL instead of SQLite for `database.url`
 - Set `auth.auto_create_admin: false` after first deployment
 - Store keys on a persistent volume (`auth.data_dir`)
-- For post-quantum readiness, set `auth.algorithm: ML-DSA-65` and install the `pqc` extra
+- Once every validator accepts ML-DSA, drop `RS256` from `auth_client.accepted_algorithms`

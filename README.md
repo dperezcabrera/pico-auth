@@ -10,13 +10,13 @@
 
 Pico-Auth is a ready-to-run authentication server built on top of the [pico-framework](https://github.com/dperezcabrera/pico-ioc) stack. It provides:
 
-- **JWT tokens** with auto-generated key pairs (RS256 default, ML-DSA-65/87 optional)
+- **JWT tokens** with auto-generated key pairs (ML-DSA-87 by default; ML-DSA-65 and RS256)
 - **Refresh token rotation** with SHA-256 hashed storage
 - **RBAC** with four built-in roles: `superadmin`, `org_admin`, `operator`, `viewer`
 - **Group management** with CRUD API, membership, and `groups` JWT claim
 - **OIDC discovery** endpoints (`.well-known/openid-configuration`, JWKS)
 - **Bcrypt password hashing** (72-byte input limit enforced)
-- **Post-quantum ready**: ML-DSA-65 / ML-DSA-87 signing via optional `pqc` extra
+- **Post-quantum ready**: ML-DSA-87 / ML-DSA-65 signing (RFC 9964), nothing extra to install
 - **Zero-config startup** with auto-created admin user
 
 > Requires Python 3.11+
@@ -54,9 +54,6 @@ Mount your own `application.yaml` and reference the environment with `${ENV:VAR}
 
 ```bash
 pip install -e ".[dev]"
-
-# With post-quantum (ML-DSA) support
-pip install -e ".[dev,pqc]"
 ```
 
 ---
@@ -72,7 +69,7 @@ python -m pico_auth.main
 The server starts on `http://localhost:8100` with:
 - No admin user: set `auth.auto_create_admin: true` **and** a real `auth.admin_password` to bootstrap one. Startup fails fast rather than stand up a known-password account.
 - SQLite database at `auth.db`
-- Auto-generated keys at `~/.pico-auth/` (RSA PEM or ML-DSA binary, depending on algorithm)
+- Auto-generated keys at `~/.pico-auth/` (PEM, see docs/architecture.md)
 
 ### 2. Register a User
 
@@ -143,7 +140,7 @@ auth:
   refresh_token_expire_days: 7           # Refresh token lifetime
   issuer: "http://localhost:8100"        # JWT issuer claim
   audience: "pico-bot"                   # JWT audience claim
-  algorithm: "RS256"                     # RS256, ML-DSA-65, or ML-DSA-87
+  algorithm: "ML-DSA-87"                 # ML-DSA-87, ML-DSA-65 or RS256
   auto_create_admin: true                # Create admin on startup
   admin_email: "admin@pico.local"        # Default admin email
   admin_password: "admin"                # Default admin password
@@ -157,9 +154,9 @@ auth_client:
   issuer: "http://localhost:8100"        # Must match auth.issuer
   audience: "pico-bot"                   # Must match auth.audience
   accepted_algorithms:                   # Algorithms accepted for verification
-    - "RS256"
-    - "ML-DSA-65"
     - "ML-DSA-87"
+    - "ML-DSA-65"
+    - "RS256"
 
 fastapi:
   title: "Pico Auth API"

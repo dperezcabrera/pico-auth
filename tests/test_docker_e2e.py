@@ -128,8 +128,8 @@ class TestJWKSAndDiscovery:
         assert "keys" in data
         assert len(data["keys"]) >= 1
         key = data["keys"][0]
-        assert key["kty"] == "RSA"
-        assert key["alg"] == "RS256"
+        assert key["kty"] == "AKP"
+        assert key["alg"] == "ML-DSA-87"
 
     def test_oidc_discovery(self, docker_container):
         r = httpx.get(f"{WELLKNOWN}/openid-configuration", timeout=5)

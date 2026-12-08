@@ -27,7 +27,7 @@ pytest tests/test_docker_e2e.py -m docker -v
 
 | # | Test | Description |
 |---|------|-------------|
-| 1 | JWKS endpoint | RSA public key available at `/api/v1/auth/jwks` |
+| 1 | JWKS endpoint | ML-DSA public key available at `/api/v1/auth/jwks` |
 | 2 | OIDC discovery | `.well-known/openid-configuration` returns issuer, endpoints |
 | 3 | Register + Login | Public registration, login, and token issuance |
 | 4 | Refresh rotation | Refresh token returns new pair, old token invalidated |
@@ -87,7 +87,7 @@ docker logs pico-auth-e2e
 Expected output:
 
 ```
-INFO:pico_auth.jwt_provider:Generated RSA key pair at /root/.pico-auth
+INFO:pico_auth.jwt_provider:Signing tokens with ML-DSA-87
 INFO:__main__:Admin user ensured: admin@pico.local
 INFO:     Started server process [1]
 INFO:     Waiting for application startup.
@@ -101,7 +101,7 @@ INFO:     Uvicorn running on http://0.0.0.0:8100 (Press CTRL+C to quit)
 curl -s http://localhost:8100/.well-known/openid-configuration | jq .
 ```
 
-Expected: a JSON document with `issuer`, `token_endpoint`, `jwks_uri`, and `id_token_signing_alg_values_supported` (e.g. `["RS256"]` or `["ML-DSA-65"]` depending on configured algorithm).
+Expected: a JSON document with `issuer`, `token_endpoint`, `jwks_uri`, and `id_token_signing_alg_values_supported` (e.g. `["ML-DSA-87"]` or `["RS256"]` depending on configured algorithm).
 
 ### 4. JWKS Endpoint
 
@@ -109,7 +109,7 @@ Expected: a JSON document with `issuer`, `token_endpoint`, `jwks_uri`, and `id_t
 curl -s http://localhost:8100/api/v1/auth/jwks | jq .
 ```
 
-Expected: a `keys` array with at least one key. With default config: `kty: "RSA"`, `alg: "RS256"`. With ML-DSA: `kty: "AKP"`, `alg: "ML-DSA-65"` or `"ML-DSA-87"`.
+Expected: a `keys` array with at least one key. With default config: `kty: "AKP"`, `alg: "ML-DSA-87"`.
 
 ### 5. Register a New User
 

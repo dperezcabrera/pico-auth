@@ -6,12 +6,12 @@ Welcome to the official documentation for **Pico-Auth**, a minimal JWT authentic
 
 Pico-Auth is a ready-to-run authentication server built on the [pico-framework](https://github.com/dperezcabrera/pico-ioc) stack. It provides:
 
-- **JWT tokens** with auto-generated key pairs (RS256 default, ML-DSA-65/87 optional)
+- **JWT tokens** with auto-generated key pairs (ML-DSA-87 by default; ML-DSA-65 and RS256)
 - **Refresh token rotation** with SHA-256 hashed storage
 - **Role-based access control** (superadmin, org_admin, operator, viewer)
 - **Group management** with CRUD API, membership, and `groups` JWT claim
 - **OIDC discovery** endpoints for service-to-service integration
-- **Post-quantum ready**: ML-DSA-65 / ML-DSA-87 signing via optional `pqc` extra
+- **Post-quantum ready**: ML-DSA-87 / ML-DSA-65 signing (RFC 9964), nothing extra to install
 - **Zero-config startup** with SQLite and auto-created admin
 
 ## Quick Links

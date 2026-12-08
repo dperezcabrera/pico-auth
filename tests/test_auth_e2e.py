@@ -389,10 +389,9 @@ class TestOIDCDiscovery:
         assert "keys" in data
         assert len(data["keys"]) == 1
         key = data["keys"][0]
-        assert key["kty"] == "RSA"
-        assert key["alg"] == "RS256"
-        assert "n" in key
-        assert "e" in key
+        assert key["kty"] == "AKP"
+        assert key["alg"] == "ML-DSA-87"
+        assert "pub" in key
 
     async def test_openid_configuration(self, client):
         resp = await client.get("/.well-known/openid-configuration")
